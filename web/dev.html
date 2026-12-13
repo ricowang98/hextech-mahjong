@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>海克斯日麻 · 渲染层独立预览</title>
+  <link rel="stylesheet" href="./style.css" />
+  <style>
+    body { padding-top: 0; }
+    .dev-bar {
+      position: relative;
+      z-index: 2;
+      width: min(1440px, 100%);
+      margin: 0 auto;
+      padding: 8px clamp(10px, 1.8vw, 24px) 0;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      font-family: var(--font-ui);
+    }
+    .dev-title {
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .dev-title strong { color: var(--cyan); font-weight: 700; }
+    .dev-tabs { display: flex; gap: 5px; flex-wrap: wrap; }
+    .dev-tab {
+      appearance: none;
+      font: inherit;
+      font-size: 11px;
+      color: #a9bcc8;
+      background: rgba(255, 255, 255, 0.025);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 7px;
+      padding: 6px 10px;
+      cursor: pointer;
+      transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
+      text-align: left;
+      white-space: nowrap;
+    }
+    .dev-tab small { display: none; }
+    .dev-tab:hover { border-color: rgba(63, 240, 216, 0.4); }
+    .dev-tab.active {
+      border-color: rgba(63, 240, 216, 0.65);
+      color: var(--cyan);
+      background: rgba(63, 240, 216, 0.08);
+      box-shadow: 0 0 14px rgba(63, 240, 216, 0.1);
+    }
+    .dev-tab.active small { color: #8adfd5; }
+    .dev-check {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      color: #7b90a0;
+      cursor: pointer;
+      user-select: none;
+      white-space: nowrap;
+    }
+    .dev-check input { accent-color: var(--cyan); }
+    .dev-action {
+      margin-left: auto;
+      font-family: var(--font-num);
+      font-size: 10px;
+      color: var(--gold);
+      background: rgba(255, 207, 92, 0.05);
+      border: 1px solid rgba(255, 207, 92, 0.18);
+      border-radius: 5px;
+      padding: 4px 8px;
+      max-width: min(420px, 100%);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .dev-error {
+      display: none;
+      flex-basis: 100%;
+      color: #ff9ab9;
+      border: 1px solid rgba(255, 61, 129, 0.4);
+      background: rgba(255, 61, 129, 0.08);
+      border-radius: 7px;
+      padding: 8px 10px;
+      font-size: 12px;
+    }
+    @media (max-width: 720px) {
+      .dev-action { margin-left: 0; width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <div class="dev-bar">
+    <div class="dev-title"><strong>渲染实验室</strong> · 渲染层独立预览（不连接引擎）</div>
+    <div class="dev-tabs" id="tabs"></div>
+    <label class="dev-check"><input type="checkbox" id="toggle-draw" /> 流局样式</label>
+    <label class="dev-check"><input type="checkbox" id="toggle-match" /> 比赛结束样式</label>
+    <span class="dev-action" id="action-out" title="点击操作只打印动作 JSON，不修改 mock 状态">等待操作…</span>
+    <div class="dev-error" id="dev-error"></div>
+  </div>
+
+  <div id="app"></div>
+
+  <script type="module">
+    import { mountUI, renderState, setActionHandler } from './ui.js';
+    import { mocks } from './mock.js';
+
+    const app = document.getElementById('app');
+    const tabs = document.getElementById('tabs');
+    const actionOut = document.getElementById('action-out');
+    const errorBox = document.getElementById('dev-error');
+
+    const params = new URLSearchParams(window.location.search);
+    let activeId = mocks[0] ? mocks[0].id : null;
+    const requestedId = params.get('state');
+    if (requestedId && mocks.some((entry) => entry.id === requestedId)) activeId = requestedId;
+    const drawToggle = document.getElementById('toggle-draw');
+    const matchToggle = document.getElementById('toggle-match');
+    if (params.get('draw') === '1') drawToggle.checked = true;
+    if (params.get('match') === '1') matchToggle.checked = true;
+
+    function clone(value) {
+      return JSON.parse(JSON.stringify(value));
+    }
+
+    function show(id) {
+      const entry = mocks.find((item) => item.id === id) || mocks[0];
+      if (!entry) return;
+      activeId = entry.id;
+      const state = clone(entry.state);
+      if (entry.id === 'result') {
+        if (drawToggle.checked) {
+          state.result = {
+            type: 'draw',
+            winners: [],
+            deltas: [-1500, 1500, 1500, -1500],
+            tenpai: [1, 2],
+            reason: '荒牌流局 · 听牌者收取不听罚符'
+          };
+          state.scores = [27400, 26600, 28800, 17200];
+        }
+        if (matchToggle.checked) {
+          state.phase = 'match_end';
+        }
+      }
+      renderState(state);
+      tabs.querySelectorAll('.dev-tab').forEach((node) => {
+        node.classList.toggle('active', node.dataset.id === entry.id);
+      });
+      actionOut.textContent = `已载入：${entry.title}（${entry.desc}）`;
+    }
+
+    mocks.forEach((entry) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'dev-tab';
+      button.dataset.id = entry.id;
+      const title = document.createElement('span');
+      title.textContent = entry.title;
+      const desc = document.createElement('small');
+      desc.textContent = entry.desc;
+      button.append(title, desc);
+      button.addEventListener('click', () => show(entry.id));
+      tabs.append(button);
+    });
+
+    setActionHandler((action) => {
+      actionOut.textContent = `动作 → ${JSON.stringify(action)}`;
+      console.log('[dev action]', action);
+      if (action && action.type === 'next_hand') {
+        window.setTimeout(() => show(mocks[0].id), 260);
+      }
+    });
+
+    window.addEventListener('error', (event) => {
+      errorBox.style.display = 'block';
+      errorBox.textContent = `渲染错误：${event.message}`;
+    });
+
+    drawToggle.addEventListener('change', () => {
+      if (activeId === 'result') show('result');
+    });
+    matchToggle.addEventListener('change', () => {
+      if (activeId === 'result') show('result');
+    });
+
+    mountUI(app);
+    show(activeId);
+  </script>
+</body>
+</html>
